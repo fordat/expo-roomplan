@@ -1,12 +1,12 @@
 import Foundation
 import UIKit
-import RoomPlan
+@_weakLinked import RoomPlan
 import ExpoModulesCore
 import AVFoundation
 
 @available(iOS 16.0, *)
 class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureViewDelegate {
-  private var roomCaptureView: RoomCaptureView!
+  private var roomCaptureView: RoomCaptureView?
   private let configuration = RoomCaptureSession.Configuration()
   // Events
   let onStatus = EventDispatcher()
@@ -42,7 +42,10 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
 
-    roomCaptureView = RoomCaptureView(frame: .zero)
+    // On unsupported devices, even an unused RoomCaptureView can crash in deinit.
+    guard RoomCaptureSession.isSupported else { return }
+    let roomCaptureView = RoomCaptureView(frame: .zero)
+    self.roomCaptureView = roomCaptureView
     roomCaptureView.translatesAutoresizingMaskIntoConstraints = false
     roomCaptureView.captureSession.delegate = self
     if #unavailable(iOS 17.0) {
@@ -62,12 +65,13 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
   func setRunning(_ running: Bool) {
     guard running != isRunning else { return }
     isRunning = running
-    if running {
-      // Check device support before starting
-      if !RoomCaptureSession.isSupported {
+    guard let roomCaptureView else {
+      if running {
         sendError("RoomPlan is not supported on this device.")
-        return
       }
+      return
+    }
+    if running {
       // Check/request camera permission
       let status = AVCaptureDevice.authorizationStatus(for: .video)
       switch status {
@@ -79,7 +83,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
           DispatchQueue.main.async {
             if granted {
               self.previewEmitted = false
-              self.roomCaptureView.captureSession.run(configuration: self.configuration)
+              roomCaptureView.captureSession.run(configuration: self.configuration)
             } else {
               self.sendError("Camera permission was not granted.")
             }
@@ -122,7 +126,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
 
   // Stop current capture, present the preview UI, and prepare to export.
   func handleFinishTrigger(_ trigger: Double?) {
-    guard let trigger else { return }
+    guard let trigger, let roomCaptureView else { return }
     if lastFinishTrigger == trigger { return }
     lastFinishTrigger = trigger
   // Stop capturing to finalize current room; preview will be presented by RoomPlan
@@ -136,7 +140,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
 
   // Restart session to accumulate another room like the controller-based flow
   func handleAddAnotherTrigger(_ trigger: Double?) {
-    guard let trigger else { return }
+    guard let trigger, let roomCaptureView else { return }
     if lastAddAnotherTrigger == trigger { return }
     lastAddAnotherTrigger = trigger
     guard #available(iOS 17.0, *) else {
@@ -149,7 +153,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
   previewEmitted = false
   roomCaptureView.captureSession.stop(pauseARSession: false)
     DispatchQueue.main.async {
-      self.roomCaptureView.captureSession.run(configuration: self.configuration)
+      roomCaptureView.captureSession.run(configuration: self.configuration)
     }
   }
 
@@ -222,7 +226,19 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
 
         var finalExportType = CapturedRoom.USDExportOptions.parametric
         if exportType == "MESH" { finalExportType = .mesh }
-        if exportType == "MODEL" { finalExportType = .model }
+        if exportType == "MODEL" {
+          // CapturedRoom.USDExportOptions.model is iOS 17+ only. This must be
+          // guarded: an unguarded reference emits a strong dyld import and the
+          // app aborts at launch on iOS 16 before main() ever runs.
+          guard #available(iOS 17.0, *) else {
+            throw NSError(
+              domain: "ExpoRoomPlan",
+              code: 3,
+              userInfo: [NSLocalizedDescriptionKey: "Model export is only available on iOS 17.0 or later."]
+            )
+          }
+          finalExportType = .model
+        }
 
         let jsonEncoder = JSONEncoder()
 
