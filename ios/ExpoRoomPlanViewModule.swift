@@ -1,6 +1,6 @@
 import ExpoModulesCore
 import UIKit
-import RoomPlan
+@_weakLinked import RoomPlan
 
 @available(iOS 16.0, *)
 public class ExpoRoomPlanViewModule: Module {

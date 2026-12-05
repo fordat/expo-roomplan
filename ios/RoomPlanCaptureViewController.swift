@@ -2,7 +2,7 @@
 
 import Foundation
 import RealityKit
-import RoomPlan
+@_weakLinked import RoomPlan
 import UIKit
 
 @available(iOS 16.0, *)
@@ -373,6 +373,18 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
                 if (exportType == "MESH") {
                     finalExportType = CapturedRoom.USDExportOptions.mesh;
                 } else if (exportType == "MODEL") {
+                    // CapturedRoom.USDExportOptions.model is iOS 17+ only. This
+                    // must be guarded: an unguarded reference emits a strong
+                    // dyld import and the app aborts at launch on iOS 16.
+                    guard #available(iOS 17.0, *) else {
+                        throw NSError(
+                            domain: "ExpoRoomPlan",
+                            code: 3,
+                            userInfo: [
+                                NSLocalizedDescriptionKey: "Model export is only available on iOS 17.0 or later."
+                            ]
+                        )
+                    }
                     finalExportType = CapturedRoom.USDExportOptions.model;
                 }
 

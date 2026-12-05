@@ -1,6 +1,6 @@
 import ExpoModulesCore
 import UIKit
-import RoomPlan
+@_weakLinked import RoomPlan
 
 @available(iOS 16.0, *)
 public class ExpoRoomPlanModule: Module {
@@ -14,6 +14,14 @@ public class ExpoRoomPlanModule: Module {
         AsyncFunction("startCapture") {
             (scanName: String, exportType: String, sendFileLoc: Bool) in
             DispatchQueue.main.async {
+                guard RoomCaptureSession.isSupported else {
+                    self.sendEvent("onDismissEvent", [
+                        "status": ScanStatus.Error.rawValue,
+                        "errorMessage": "RoomPlan is not supported on this device."
+                    ])
+                    return
+                }
+
                 let captureVC = RoomPlanCaptureViewController()
 
                 captureVC.scanName = scanName
